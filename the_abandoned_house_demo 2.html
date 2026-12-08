@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>THE ABANDONED HOUSE — Browser-Demo</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#050708; font-family:system-ui,Segoe UI,sans-serif; color:#e8e8e8; }
+  canvas { display:block; }
+  #hud { position:fixed; inset:0; pointer-events:none; }
+  #title { position:absolute; top:14px; left:16px; font-size:12px; letter-spacing:.22em; color:#c6c9c7; text-shadow:0 2px 8px #000; }
+  #objective { position:absolute; top:42px; left:16px; font-size:13px; color:#e0e0d9; text-shadow:0 2px 8px #000; }
+  #hint { position:absolute; left:50%; bottom:13%; transform:translateX(-50%); background:#080b0cbb; border:1px solid #ffffff30; border-radius:8px; padding:9px 13px; font-size:13px; text-align:center; opacity:0; transition:opacity .2s; }
+  #crosshair { position:absolute; left:50%; top:50%; width:5px; height:5px; margin:-2px; border:1px solid #e8eee8; border-radius:50%; opacity:.75; }
+  #start { position:fixed; inset:0; display:grid; place-items:center; background:radial-gradient(ellipse at center,#18201e99,#020405f5 70%); z-index:5; padding:22px; }
+  #panel { max-width:480px; width:100%; padding:28px; background:#0b1010ed; border:1px solid #aeb8ad44; border-radius:16px; box-shadow:0 20px 80px #000; text-align:center; }
+  h1 { font-size:clamp(25px,6vw,42px); letter-spacing:.12em; margin:0 0 8px; font-weight:650; }
+  #panel p { color:#b8c0bb; line-height:1.55; font-size:14px; }
+  button { color:#f2f4ef; background:#27352e; border:1px solid #8da09288; border-radius:9px; padding:12px 18px; font-size:15px; cursor:pointer; }
+  button:active { background:#43594a; }
+  #start button { margin-top:10px; min-width:190px; }
+  #mobile { display:none; position:fixed; inset:0; z-index:3; pointer-events:none; }
+  #stick { position:absolute; left:22px; bottom:25px; width:116px; height:116px; border-radius:50%; border:1px solid #ffffff55; background:#10181788; pointer-events:auto; touch-action:none; }
+  #nub { position:absolute; width:46px; height:46px; left:34px; top:34px; border-radius:50%; background:#cbd5ca55; border:1px solid #ffffff77; }
+  #lookzone { position:absolute; right:0; top:0; width:58%; height:72%; pointer-events:auto; touch-action:none; }
+  #actions { position:absolute; right:18px; bottom:24px; display:flex; flex-direction:column; gap:10px; pointer-events:auto; }
+  #actions button { width:76px; height:58px; padding:4px; background:#111b18cc; }
+  #message { position:fixed; inset:0; display:none; place-items:center; background:#020504cc; z-index:6; text-align:center; padding:24px; }
+  #message .card { max-width:420px; padding:28px; border:1px solid #aab9aa55; background:#0a100e; border-radius:14px; }
+  @media (pointer:coarse) { #mobile { display:block; } #crosshair { opacity:.45; } }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div id="title">THE ABANDONED HOUSE · PROTOTYP</div>
+  <div id="objective">Finde den Schlüssel und erreiche die Ausgangstür.</div>
+  <div id="crosshair"></div>
+  <div id="hint"></div>
+</div>
+<div id="start">
+  <div id="panel">
+    <h1>THE ABANDONED HOUSE</h1>
+    <p>Du bist in einem verlassenen Haus aufgewacht. Finde den Schlüssel und suche den Ausgang.<br><br><b>PC:</b> WASD bewegen · Maus umsehen · E interagieren · Esc Maus lösen<br><b>Touch:</b> linker Joystick bewegen · rechte Bildschirmseite umsehen</p>
+    <button id="begin">Spiel starten</button>
+    <p style="font-size:11px;margin-bottom:0">Kostenlose Browser-Demo · Für PC, Laptop, Tablet und Handy</p>
+  </div>
+</div>
+<div id="mobile">
+  <div id="lookzone"></div>
+  <div id="stick"><div id="nub"></div></div>
+  <div id="actions"><button id="useBtn">E<br><small>Benutzen</small></button><button id="flashBtn">☼<br><small>Licht</small></button></div>
+</div>
+<div id="message"><div class="card"><h2>Du hast den Ausgang gefunden.</h2><p>Du bist aus dem verlassenen Haus entkommen. Dies ist das Ende der ersten kleinen Demo.</p><button id="again">Nochmal spielen</button></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r160/three.min.js"></script>
+<script>
+(() => {
+  if (!window.THREE) {
+    document.querySelector('#panel p').textContent = 'Three.js konnte nicht geladen werden. Bitte prüfe deine Internetverbindung und lade die Seite neu.';
+    return;
+  }
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x080d0c);
+  scene.fog = new THREE.FogExp2(0x080d0c, 0.045);
+  const camera = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, .08, 80);
+  camera.position.set(0,1.65,7);
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+  renderer.setSize(innerWidth,innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  document.body.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0x9aaca8,0x151713,.34));
+  const moon = new THREE.DirectionalLight(0x9eaaa5,.28);
+  moon.position.set(-5,9,4); moon.castShadow=true; scene.add(moon);
+
+  const mat = (color, roughness=1) => new THREE.MeshStandardMaterial({color,roughness});
+  const wallMat=mat(0x343b36), floorMat=mat(0x292d29), wood=mat(0x30251e), trim=mat(0x171b18), stain=mat(0x45473e);
+  function box(x,y,z,sx,sy,sz,material,cast=true) {
+    const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),material);
+    m.position.set(x,y,z); m.castShadow=cast; m.receiveShadow=true; scene.add(m); return m;
+  }
+  // Main room and corridor: deliberately simple geometry for a lightweight prototype.
+  box(0,-.12,0,18,.24,18,floorMat,false);
+  box(0,3.15,0,18,.25,18,trim,false);
+  box(-9,1.5,0,.25,3,18,wallMat); box(9,1.5,0,.25,3,18,wallMat);
+  box(0,1.5,-9,18,3,.25,wallMat);
+  // Back wall has an opening-like corridor section.
+  box(-5.4,1.5,9,.25,3,.25,wallMat); box(5.4,1.5,9,.25,3,.25,wallMat);
+  box(-2.7,1.5,9,5.4,3,.25,wallMat); box(2.7,1.5,9,5.4,3,.25,wallMat);
+  // Corridor extending toward the exit.
+  box(-1.65,1.5,13, .22,3,8,wallMat); box(1.65,1.5,13,.22,3,8,wallMat);
+  box(0,-.12,13,3.3,.24,8,floorMat,false);
+  box(0,3.15,13,3.3,.2,8,trim,false);
+  box(0,1.5,17,3.3,3,.22,wallMat);
+  // Interior partitions and old furniture silhouettes.
+  box(-5,1.35,-3,5,.18,2.2,wood); box(-5,1.1,-3, .18,2.2,2.2,trim);
+  box(5.5,.65,-4,1.2,1.3,1.1,wood);
+  box(-2.5,.55,-6,2.4,1.1,.8,trim);
+  // Door at the end of the corridor.
+  const exitDoor=box(0,1.45,16.82,2.1,2.85,.16,wood);
+  const knob=new THREE.Mesh(new THREE.SphereGeometry(.07,12,10),mat(0x9b8760,.45));
+  knob.position.set(.72,1.35,16.7); scene.add(knob);
+  // Hanging lamps with weak warm pools.
+  for (const [x,z] of [[-5,-5],[5,1],[-1,11]]) {
+    const bulb=new THREE.PointLight(0xb58d5b,.42,7,2); bulb.position.set(x,2.7,z); scene.add(bulb);
+    const shade=new THREE.Mesh(new THREE.ConeGeometry(.28,.28,12),trim); shade.position.set(x,2.92,z); shade.rotation.x=Math.PI; scene.add(shade);
+  }
+  // A distant, non-graphic shadowy silhouette: atmospheric, not an attacker.
+  const figureMat=new THREE.MeshStandardMaterial({color:0x080b0a,roughness:1});
+  const figure=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.CapsuleGeometry(.28,.95,4,8),figureMat); body.position.y=1.05; figure.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.25,12,10),figureMat); head.position.y=1.78; figure.add(head);
+  figure.position.set(-5,0,-7.5); scene.add(figure);
+
+  // Flashlight attached to the camera.
+  const flashlight=new THREE.SpotLight(0xdce7d7,3.2,18,Math.PI/7,.42,1.3);
+  flashlight.position.set(0,0,0); flashlight.target.position.set(0,0,-1);
+  camera.add(flashlight); camera.add(flashlight.target); scene.add(camera);
+  const fill=new THREE.PointLight(0xb6c4b8,.12,3); fill.position.set(0,0,0); camera.add(fill);
+
+  const keys={}; let yaw=0,pitch=0,started=false,hasKey=false,won=false,flashOn=true;
+  const hint=document.querySelector('#hint'), start=document.querySelector('#start');
+  const player={x:0,z:7, speed:3.1};
+  const colliders=[
+    {x:-9,z:0,sx:.5,sz:18},{x:9,z:0,sx:.5,sz:18},{x:0,z:-9,sx:18,sz:.5},
+    {x:-5.4,z:9,sx:.5,sz:.5},{x:5.4,z:9,sx:.5,sz:.5},
+    {x:-2.7,z:9,sx:5.4,sz:.5},{x:2.7,z:9,sx:5.4,sz:.5},
+    {x:-1.65,z:13,sx:.4,sz:8},{x:1.65,z:13,sx:.4,sz:8},
+    {x:0,z:17,sx:3.3,sz:.5},{x:-5,z:-3,sx:5,sz:2.2},{x:5.5,z:-4,sx:1.2,sz:1.1}
+  ];
+  // Key placed on a small table, glowing softly.
+  const keyMesh=new THREE.Group();
+  const keyRing=new THREE.Mesh(new THREE.TorusGeometry(.16,.035,8,20),new THREE.MeshStandardMaterial({color:0xd9bd68,metalness:.7,roughness:.3}));
+  keyMesh.add(keyRing);
+  const keyStem=new THREE.Mesh(new THREE.BoxGeometry(.48,.055,.07),new THREE.MeshStandardMaterial({color:0xd9bd68,metalness:.7,roughness:.3}));
+  keyStem.position.x=.28; keyMesh.add(keyStem);
+  keyMesh.position.set(-5,1.52,-3); scene.add(keyMesh);
+  const keyGlow=new THREE.PointLight(0xd7b75d,.65,2); keyGlow.position.set(-5,1.8,-3); scene.add(keyGlow);
+
+  function blocked(x,z) {
+    if (x < -8.45 || x > 8.45 || z < -8.45 || z > 16.4) return true;
+    return colliders.some(c => Math.abs(x-c.x)<c.sx/2+.24 && Math.abs(z-c.z)<c.sz/2+.24);
+  }
+  function interact() {
+    if (!started || won) return;
+    const dx=player.x+Math.sin(yaw)*1.3, dz=player.z-Math.cos(yaw)*1.3;
+    if (!hasKey && Math.hypot(player.x+5,player.z+3)<1.55) {
+      hasKey=true; scene.remove(keyMesh); scene.remove(keyGlow);
+      document.querySelector('#objective').textContent='Schlüssel gefunden! Geh zur Ausgangstür.';
+      hint.textContent='Du hast einen alten Schlüssel gefunden.'; hint.style.opacity=1;
+      setTimeout(()=>hint.style.opacity=0,2200); return;
+    }
+    if (Math.hypot(player.x,player.z-16.5)<2.1) {
+      if (hasKey) { won=true; document.querySelector('#message').style.display='grid'; }
+      else { hint.textContent='Die Tür ist verschlossen. Finde zuerst den Schlüssel.'; hint.style.opacity=1; setTimeout(()=>hint.style.opacity=0,1800); }
+    } else {
+      hint.textContent='Hier gibt es nichts zu benutzen.'; hint.style.opacity=1; setTimeout(()=>hint.style.opacity=0,1000);
+    }
+  }
+  document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='KeyE')interact();if(e.code==='KeyF')toggleFlash();});
+  document.addEventListener('keyup',e=>keys[e.code]=false);
+  function toggleFlash(){flashOn=!flashOn;flashlight.visible=flashOn;}
+  document.querySelector('#flashBtn').addEventListener('click',toggleFlash);
+  document.querySelector('#useBtn').addEventListener('click',interact);
+  document.querySelector('#again').addEventListener('click',()=>location.reload());
+
+  // Mouse look on desktop.
+  renderer.domElement.addEventListener('click',()=>{
+    if(started && matchMedia('(pointer:fine)').matches && document.pointerLockElement!==renderer.domElement) renderer.domElement.requestPointerLock?.();
+  });
+  document.addEventListener('mousemove',e=>{
+    if(document.pointerLockElement===renderer.domElement) {
+      yaw-=e.movementX*.0022; pitch-=e.movementY*.0022;
+      pitch=Math.max(-1.25,Math.min(1.25,pitch));
+    }
+  });
+
+  // Touch joystick and right-side swipe look.
+  let joy={x:0,y:0}, joyActive=false, lookActive=false, lastX=0,lastY=0;
+  const stick=document.querySelector('#stick'), nub=document.querySelector('#nub'), lookzone=document.querySelector('#lookzone');
+  stick.addEventListener('pointerdown',e=>{joyActive=true;stick.setPointerCapture(e.pointerId);updateJoy(e);});
+  stick.addEventListener('pointermove',e=>{if(joyActive)updateJoy(e);});
+  function endJoy(){joyActive=false;joy.x=joy.y=0;nub.style.transform='translate(0px,0px)';}
+  stick.addEventListener('pointerup',endJoy); stick.addEventListener('pointercancel',endJoy);
+  function updateJoy(e){
+    const r=stick.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
+    let dx=e.clientX-cx,dy=e.clientY-cy, len=Math.hypot(dx,dy), max=39;
+    if(len>max){dx=dx/len*max;dy=dy/len*max;}
+    joy.x=dx/max; joy.y=dy/max; nub.style.transform=`translate(${dx}px,${dy}px)`;
+  }
+  lookzone.addEventListener('pointerdown',e=>{lookActive=true;lastX=e.clientX;lastY=e.clientY;lookzone.setPointerCapture(e.pointerId);});
+  lookzone.addEventListener('pointermove',e=>{if(!lookActive)return;let dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;yaw-=dx*.006;pitch-=dy*.005;pitch=Math.max(-1.25,Math.min(1.25,pitch));});
+  lookzone.addEventListener('pointerup',()=>lookActive=false);lookzone.addEventListener('pointercancel',()=>lookActive=false);
+
+  function begin(){
+    started=true; start.style.display='none';
+    if(matchMedia('(pointer:fine)').matches) renderer.domElement.requestPointerLock?.();
+  }
+  document.querySelector('#begin').addEventListener('click',begin);
+  function animate(){
+    requestAnimationFrame(animate);
+    if(started && !won){
+      const forward=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y;
+      const side=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x;
+      let vx=Math.sin(yaw)*forward+Math.cos(yaw)*side;
+      let vz=-Math.cos(yaw)*forward+Math.sin(yaw)*side;
+      const len=Math.hypot(vx,vz)||1; vx=vx/len*player.speed; vz=vz/len*player.speed;
+      const dt=Math.min(clock.getDelta(),.04);
+      if(!blocked(player.x+vx*dt,player.z)) player.x+=vx*dt;
+      if(!blocked(player.x,player.z+vz*dt)) player.z+=vz*dt;
+      camera.position.set(player.x,1.65,player.z);
+      camera.rotation.order='YXZ'; camera.rotation.y=yaw; camera.rotation.x=pitch;
+      const nearKey=!hasKey && Math.hypot(player.x+5,player.z+3)<1.8;
+      const nearDoor=Math.hypot(player.x,player.z-16.5)<2.3;
+      if(nearKey){hint.textContent='Drücke E / BENUTZEN, um den Schlüssel aufzuheben.';hint.style.opacity=1;}
+      else if(nearDoor){hint.textContent=hasKey?'Drücke E / BENUTZEN, um zu entkommen.':'Die Ausgangstür ist verschlossen.';hint.style.opacity=1;}
+      else hint.style.opacity=0;
+      // Subtle atmospheric flicker.
+      moon.intensity=.25+Math.sin(performance.now()*.0017)*.025;
+      figure.lookAt(player.x,0,player.z);
+    }
+    renderer.render(scene,camera);
+  }
+  const clock=new THREE.Clock();
+  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));});
+  animate();
+})();
+</script>
+</body>
+</html>
